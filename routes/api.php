@@ -278,6 +278,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Visit documents WhatsApp menu (Doctor Portal medical file)
     Route::post('/doctor-visits/{doctorVisit}/send-documents-whatsapp', [VisitDocumentsWhatsAppController::class, 'sendMenu']);
+    Route::post('/doctor-visits/{doctorVisit}/send-document-whatsapp', [VisitDocumentsWhatsAppController::class, 'sendDocument']);
 
     // Visit prescriptions (Doctor Portal medical file)
     Route::get('/doctor-visits/{doctorVisit}/prescriptions', [VisitPrescriptionController::class, 'index']);

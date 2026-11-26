@@ -290,6 +290,60 @@ class WhatsAppCloudApiService
     }
 
     /**
+     * Uploads a generated PDF and sends it as the DOCUMENT header of an
+     * approved template message, with the given body text parameters filled
+     * into the template's placeholders in order. Unlike sendDocumentBytes()
+     * (a free-form message, only deliverable within the customer's 24-hour
+     * conversation window), a template message can be sent proactively at
+     * any time — the template just has to exist and show status APPROVED
+     * (see createTemplate()/getTemplates()).
+     *
+     * @param  string[]  $bodyTextParams  Values for the template body's {{1}}, {{2}}, ... placeholders, in order
+     * @return array{success: bool, data?: mixed, error?: string, message_id?: string}
+     */
+    public function sendDocumentViaTemplate(
+        string $to,
+        string $fileContent,
+        string $filename,
+        string $templateName,
+        string $languageCode,
+        array $bodyTextParams = [],
+        ?string $accessToken = null
+    ): array {
+        $accessToken = $accessToken ?? $this->accessToken;
+
+        $upload = $this->uploadMedia($fileContent, 'application/pdf', $filename, $accessToken);
+
+        if (! $upload['success']) {
+            return $upload;
+        }
+
+        $components = [
+            [
+                'type' => 'header',
+                'parameters' => [
+                    [
+                        'type' => 'document',
+                        'document' => [
+                            'id' => $upload['media_id'],
+                            'filename' => $filename,
+                        ],
+                    ],
+                ],
+            ],
+        ];
+
+        if (! empty($bodyTextParams)) {
+            $components[] = [
+                'type' => 'body',
+                'parameters' => array_map(fn (string $text) => ['type' => 'text', 'text' => $text], $bodyTextParams),
+            ];
+        }
+
+        return $this->sendTemplateMessage($to, $templateName, $languageCode, $components, $accessToken);
+    }
+
+    /**
      * Resolve a media ID to its (short-lived, auth-required) download URL.
      */
     public function getMediaUrl(string $mediaId, ?string $accessToken = null): ?string
@@ -633,6 +687,117 @@ class WhatsAppCloudApiService
             Log::error('WhatsAppCloudApiService getTemplates Exception: '.$e->getMessage());
 
             return ['success' => false, 'error' => $e->getMessage(), 'data' => null];
+        }
+    }
+
+    /**
+     * Uploads a sample file via Meta's resumable Upload API and returns the
+     * file handle required as a message template's header "example" asset
+     * (a DOCUMENT/IMAGE/VIDEO header template can't be submitted for review
+     * without one). This handle is only used at template-creation time —
+     * sending the approved template later uses an ordinary media ID from
+     * uploadMedia(), not this handle.
+     *
+     * @return array{success: bool, handle?: string, error?: string, data?: mixed}
+     */
+    public function uploadTemplateHeaderExample(
+        string $fileContent,
+        string $mimeType,
+        ?string $appId = null,
+        ?string $accessToken = null
+    ): array {
+        $accessToken = $accessToken ?? $this->accessToken;
+        $appId = $appId ?? config('services.whatsapp_cloud.app_id');
+
+        if (! $accessToken || ! $appId) {
+            Log::error('WhatsAppCloudApiService: Access token or app ID not configured.');
+
+            return ['success' => false, 'error' => 'WhatsApp Cloud API app ID not configured.'];
+        }
+
+        try {
+            $sessionResponse = Http::withToken($accessToken)
+                ->post("{$this->baseUrl}/{$this->apiVersion}/{$appId}/uploads", [
+                    'file_length' => strlen($fileContent),
+                    'file_type' => $mimeType,
+                ]);
+
+            $sessionId = $sessionResponse->json('id');
+
+            if (! $sessionResponse->successful() || ! $sessionId) {
+                return ['success' => false, 'error' => $sessionResponse->json('error.message') ?? 'Failed to start upload session.', 'data' => $sessionResponse->json()];
+            }
+
+            $uploadResponse = Http::withHeaders([
+                'Authorization' => "OAuth {$accessToken}",
+                'file_offset' => '0',
+            ])->withBody($fileContent, $mimeType)
+                ->post("{$this->baseUrl}/{$this->apiVersion}/{$sessionId}");
+
+            $handle = $uploadResponse->json('h');
+
+            if (! $uploadResponse->successful() || ! $handle) {
+                return ['success' => false, 'error' => $uploadResponse->json('error.message') ?? 'Failed to upload template example file.', 'data' => $uploadResponse->json()];
+            }
+
+            return ['success' => true, 'handle' => $handle, 'data' => $uploadResponse->json()];
+        } catch (\Exception $e) {
+            Log::error('WhatsAppCloudApiService uploadTemplateHeaderExample Exception: '.$e->getMessage());
+
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Creates (submits for review) a WhatsApp message template. Meta reviews
+     * and approves/rejects it asynchronously — the template cannot be used
+     * to send messages until its status is APPROVED (check via
+     * getTemplates()).
+     *
+     * @param  array  $components  Template components (HEADER/BODY/FOOTER/BUTTONS), Graph API shape
+     * @return array{success: bool, data?: mixed, error?: string}
+     */
+    public function createTemplate(
+        string $name,
+        string $languageCode,
+        array $components,
+        string $category = 'UTILITY',
+        ?string $wabaId = null,
+        ?string $accessToken = null
+    ): array {
+        $accessToken = $accessToken ?? $this->accessToken;
+        $wabaId = $wabaId ?? $this->wabaId;
+
+        if (! $accessToken || ! $wabaId) {
+            Log::error('WhatsAppCloudApiService: Access token or WABA ID not configured.');
+
+            return ['success' => false, 'error' => 'WhatsApp Cloud API service not configured.'];
+        }
+
+        try {
+            $response = Http::withToken($accessToken)
+                ->asJson()
+                ->post("{$this->baseUrl}/{$this->apiVersion}/{$wabaId}/message_templates", [
+                    'name' => $name,
+                    'language' => $languageCode,
+                    'category' => $category,
+                    'components' => $components,
+                ]);
+
+            $responseData = $response->json();
+
+            if ($response->successful()) {
+                return ['success' => true, 'data' => $responseData];
+            }
+
+            $errorMessage = $responseData['error']['error_user_msg'] ?? $responseData['error']['message'] ?? 'Failed to create template.';
+            Log::error("WhatsAppCloudApiService: {$errorMessage}", ['response' => $responseData]);
+
+            return ['success' => false, 'error' => $errorMessage, 'data' => $responseData];
+        } catch (\Exception $e) {
+            Log::error('WhatsAppCloudApiService createTemplate Exception: '.$e->getMessage());
+
+            return ['success' => false, 'error' => $e->getMessage()];
         }
     }
 

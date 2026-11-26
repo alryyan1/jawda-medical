@@ -3,12 +3,38 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\SendVisitDocumentWhatsAppNotice;
 use App\Models\DoctorVisit;
+use App\Services\JawdaInpatientClient;
 use App\Services\WhatsAppCloudApiService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class VisitDocumentsWhatsAppController extends Controller
 {
+    /**
+     * POST /doctor-visits/{doctorVisit}/send-document-whatsapp
+     *
+     * Sends one of the visit's printable documents (see
+     * SendVisitDocumentWhatsAppNotice::DOCUMENT_TYPES) as a PDF to the
+     * admitted patient's companion over WhatsApp, via an approved
+     * DOCUMENT-header template — the direct, synchronous counterpart to the
+     * interactive sendMenu() flow below.
+     */
+    public function sendDocument(Request $request, DoctorVisit $doctorVisit, JawdaInpatientClient $jawdaInpatientClient): JsonResponse
+    {
+        $validated = $request->validate([
+            'document_type' => ['required', 'string', Rule::in(array_keys(SendVisitDocumentWhatsAppNotice::DOCUMENT_TYPES))],
+            'phone' => ['nullable', 'string', 'max:30'],
+        ]);
+
+        $result = (new SendVisitDocumentWhatsAppNotice($validated['document_type'], $doctorVisit->id, $validated['phone'] ?? null))
+            ->send($jawdaInpatientClient);
+
+        return response()->json($result, $result['success'] ? 200 : 422);
+    }
+
     /**
      * POST /doctor-visits/{doctorVisit}/send-documents-whatsapp
      *
