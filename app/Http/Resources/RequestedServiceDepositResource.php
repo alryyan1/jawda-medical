@@ -18,6 +18,8 @@ class RequestedServiceDepositResource extends JsonResource
             'payment_method' => new PaymentMethodResource($this->whenLoaded('paymentMethod')),
             'is_claimed' => (bool) $this->is_claimed,
             'shift_id' => $this->shift_id,
+            'reference_number' => $this->reference_number,
+            'notes' => $this->notes,
             'user_id' => $this->user_id,
             'user' => new UserStrippedResource($this->whenLoaded('user')),
             'requested_service' => new RequestedServiceResource($this->whenLoaded('requestedService')),

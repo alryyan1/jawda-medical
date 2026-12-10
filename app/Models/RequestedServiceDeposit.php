@@ -15,6 +15,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property bool $is_bank
  * @property bool $is_claimed
  * @property int $shift_id
+ * @property string|null $reference_number
+ * @property string|null $notes
  * @property-read \App\Models\RequestedService|null $requestedService
  * @property-read \App\Models\Shift|null $shift
  * @property-read \App\Models\User|null $user
@@ -46,6 +48,8 @@ class RequestedServiceDeposit extends Model
         'payment_method_id',
         'is_claimed',
         'shift_id',
+        'reference_number',
+        'notes',
     ];
 
     protected $casts = [

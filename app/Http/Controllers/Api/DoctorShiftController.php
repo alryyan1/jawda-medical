@@ -48,11 +48,19 @@ class DoctorShiftController extends Controller
             'doctor',
             'doctor.specialist:id,name,firestore_id',
         ])
-            ->withCount('doctorVisits as patients_count') // Use withCount instead of N+1 queries
-            ->where('status', 1);
+            ->withCount('doctorVisits as patients_count'); // Use withCount instead of N+1 queries
 
-        if ($request->has('clinic_shift_id')) {
-            $query->where('shift_id', $request->clinic_shift_id);
+        $clinicShiftId = $request->input('clinic_shift_id');
+
+        if ($clinicShiftId) {
+            $query->where('shift_id', $clinicShiftId);
+        }
+
+        // Only restrict to open doctor shifts when browsing the latest (current) clinic
+        // shift. For an older shift, return all of its doctor shifts regardless of status.
+        $isCurrentShift = ! $clinicShiftId || (int) $clinicShiftId === (int) Shift::max('id');
+        if ($isCurrentShift) {
+            $query->where('status', 1);
         }
 
         $activeDoctorShifts = $query->get();

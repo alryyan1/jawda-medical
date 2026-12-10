@@ -51,6 +51,8 @@ class RequestedServiceDepositController extends Controller
         $validated = $request->validate([
             'amount' => 'required|numeric|min:0.01',
             'payment_method_id' => 'required|exists:payment_methods,id',
+            'reference_number' => 'nullable|string|max:255',
+            'notes' => 'nullable|string',
             // 'shift_id' might be taken from AuthContext on frontend and passed, or determined here
             // For now, assuming frontend might pass it or we take current open shift
         ]);
@@ -105,6 +107,8 @@ class RequestedServiceDepositController extends Controller
                 'amount' => $paymentAmount,
                 'is_bank' => PaymentMethod::isBankLike((int) $validated['payment_method_id']),
                 'payment_method_id' => $validated['payment_method_id'],
+                'reference_number' => $validated['reference_number'] ?? null,
+                'notes' => $validated['notes'] ?? null,
                 'user_id' => Auth::id(),
                 'shift_id' => $currentClinicShift->id,
                 'is_claimed' => false,
@@ -166,6 +170,8 @@ class RequestedServiceDepositController extends Controller
         $validated = $request->validate([
             'amount' => 'sometimes|required|numeric|min:0.01',
             'payment_method_id' => 'sometimes|required|exists:payment_methods,id',
+            'reference_number' => 'sometimes|nullable|string|max:255',
+            'notes' => 'sometimes|nullable|string',
             // 'is_claimed' => 'sometimes|required|boolean', // If you want to update this
         ]);
 
