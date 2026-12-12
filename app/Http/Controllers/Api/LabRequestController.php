@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Controllers\Concerns\ChecksShiftLock;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\DoctorVisitResource;
 use App\Http\Resources\LabRequestResource;
@@ -35,6 +36,8 @@ use Illuminate\Validation\Rule;
 
 class LabRequestController extends Controller
 {
+    use ChecksShiftLock;
+
     public function __construct()
     {
         // Apply middleware for permissions. Adjust permission names as needed.
@@ -47,18 +50,16 @@ class LabRequestController extends Controller
     }
 
     /**
-     * Lab-request actions (add, discount, payment, delete, bankak) are only
-     * allowed while the visit's general shift is both the most recent shift
-     * and still open. Returns an error response when locked, null otherwise.
+     * Rejects the request when a refund has been requested but not yet
+     * applied for this lab request, to avoid conflicting money movements.
      */
-    private function shiftLockResponse(?Shift $shift): ?\Illuminate\Http\JsonResponse
+    private function pendingRefundResponse(LabRequest $labrequest): ?\Illuminate\Http\JsonResponse
     {
-        $isLatestOpenShift = $shift && ! $shift->is_closed && $shift->id === (int) Shift::max('id');
-        if ($isLatestOpenShift) {
-            return null;
+        if ($labrequest->refundRequests()->pending()->exists()) {
+            return response()->json(['message' => 'يوجد طلب استرجاع معلق لهذا الفحص.'], 400);
         }
 
-        return response()->json(['message' => 'لا يمكن تعديل طلبات المختبر — الوردية ليست الحالية أو مغلقة.'], 400);
+        return null;
     }
 
     // Example in LabRequestController or VisitServiceController
@@ -1362,6 +1363,10 @@ class LabRequestController extends Controller
             'payment_method_id' => 'sometimes|exists:payment_methods,id', // If payment method choice is saved before actual payment
         ]);
 
+        if ($resp = $this->pendingRefundResponse($labrequest)) {
+            return $resp;
+        }
+
         // Prevent updating financial fields if already paid or processed, unless specific permission
         // if (($request->has('price') || $request->has('discount_per') || $request->has('endurance')) && ($labrequest->is_paid || $labrequest->done) && !Auth::user()->can('override_paid_labrequest_financials')) {
         //     return response()->json(['message' => 'لا يمكن تعديل البيانات المالية لطلب مدفوع أو مكتمل.'], 403);
@@ -1382,6 +1387,10 @@ class LabRequestController extends Controller
     public function destroy(LabRequest $labrequest)
     {
         if ($resp = $this->shiftLockResponse($labrequest->doctorVisit?->generalShift)) {
+            return $resp;
+        }
+
+        if ($resp = $this->pendingRefundResponse($labrequest)) {
             return $resp;
         }
 
@@ -1410,6 +1419,10 @@ class LabRequestController extends Controller
     public function updateDiscount(Request $request, LabRequest $labrequest)
     {
         if ($resp = $this->shiftLockResponse($labrequest->doctorVisit?->generalShift)) {
+            return $resp;
+        }
+
+        if ($resp = $this->pendingRefundResponse($labrequest)) {
             return $resp;
         }
 
@@ -1486,6 +1499,9 @@ class LabRequestController extends Controller
         if ($resp = $this->shiftLockResponse($labrequest->doctorVisit?->generalShift)) {
             return $resp;
         }
+        if ($resp = $this->pendingRefundResponse($labrequest)) {
+            return $resp;
+        }
         if (! $labrequest->is_paid) {
             return response()->json(['message' => 'هذا الطلب غير مدفوع.'], 400);
         }
@@ -1527,6 +1543,9 @@ class LabRequestController extends Controller
         if ($resp = $this->shiftLockResponse($labrequest->doctorVisit?->generalShift)) {
             return $resp;
         }
+        if ($resp = $this->pendingRefundResponse($labrequest)) {
+            return $resp;
+        }
         if ($labrequest->user_deposited !== Auth::id()) {
             return response()->json(['message' => 'فقط المستخدم الذي قام بالدفع يمكنه إلغاء الدفع.'], 403);
         }
@@ -1548,6 +1567,10 @@ class LabRequestController extends Controller
         // }
 
         if ($resp = $this->shiftLockResponse($labrequest->doctorVisit?->generalShift)) {
+            return $resp;
+        }
+
+        if ($resp = $this->pendingRefundResponse($labrequest)) {
             return $resp;
         }
 
@@ -1579,21 +1602,22 @@ class LabRequestController extends Controller
             // Amount being effectively "paid" now is the remaining balance to reach netPayableByPatient
             $amountBeingPaidNow = $netPayableByPatient - (float) $labrequest->amount_paid;
 
-            if ($amountBeingPaidNow <= 0.009 && $labrequest->amount_paid > 0) { // Already paid or overpaid slightly (float issues)
-                // If it's already considered paid (or very close to it), just ensure flags are set and return
+            if ($amountBeingPaidNow <= 0.009) { // Already paid, overpaid slightly (float issues), or fully covered by discount/endurance
+                // Nothing left to actually collect — confirm the item as paid instead of
+                // erroring out, since a 100% discount still needs to be marked "paid".
                 $labrequest->is_paid = true;
                 $labrequest->amount_paid = $netPayableByPatient; // Ensure it's exact
-                // $labrequest->payment_at = $request->input('payment_datetime', Carbon::now()); // If you add payment_at
+
+                if ((float) $labrequest->amount_paid <= 0 && ! $labrequest->payment_method_id) {
+                    $labrequest->payment_method_id = $validated['payment_method_id'];
+                    $labrequest->is_bankak = PaymentMethod::isBankLike((int) $validated['payment_method_id']);
+                    $labrequest->user_deposited = Auth::id();
+                }
+
                 $labrequest->save();
                 DB::commit();
 
-                return new LabRequestResource($labrequest->load(['mainTest', 'requestingUser', 'depositUser']));
-            }
-
-            if ($amountBeingPaidNow <= 0.009) { // No balance due
-                DB::rollBack(); // No actual payment to make
-
-                return response()->json(['message' => 'لا يوجد مبلغ مستحق لهذا الطلب.'], 400);
+                return new LabRequestResource($labrequest->load(['mainTest', 'requestingUser', 'depositUser', 'paymentMethod']));
             }
 
             // Update LabRequest directly
@@ -1644,8 +1668,9 @@ class LabRequestController extends Controller
 
         DB::beginTransaction();
         try {
-            // Update all lab requests for this visit
+            // Update all lab requests for this visit, excluding any with a pending refund request
             $updatedCount = $visit->patientLabRequests()
+                ->whereDoesntHave('refundRequests', fn ($q) => $q->pending())
                 ->update(['is_bankak' => $isBankak, 'payment_method_id' => $paymentMethodId]);
 
             DB::commit();

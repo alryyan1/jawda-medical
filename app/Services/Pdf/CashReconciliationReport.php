@@ -237,8 +237,24 @@ class CashReconciliationReport
         $this->pdf->Cell($usableWidth * 0.4, 7, 'إيراد العيادات (الخدمات) المدفوع', 1, 0, 'C', $rowFill);
         $this->pdf->Cell($usableWidth * 0.3, 7, number_format($incomeData->service_income->cash ?? 0, 0), 1, 0, 'C', $rowFill);
         $this->pdf->Cell($usableWidth * 0.3, 7, number_format($incomeData->service_income->bank ?? 0, 0), 1, 1, 'C', $rowFill);
+        $rowFill = ! $rowFill;
 
-        $this->pdf->SetTextColor(0, 0, 0);
+        // Lab refunds row (مرتجعات المختبر) — cash/bank paid back out by this user this shift
+        $labRefundsTotal = $incomeData->lab_refunds->total ?? 0;
+        if ($labRefundsTotal > 0) {
+            $this->pdf->SetFont('arial', 'B', 10);
+            $this->pdf->SetTextColor(185, 28, 28);
+            if ($rowFill) {
+                $this->pdf->SetFillColor(254, 242, 242);
+            } else {
+                $this->pdf->SetFillColor(255, 247, 247);
+            }
+            $this->pdf->Cell($usableWidth * 0.4, 7, 'مرتجعات المختبر', 1, 0, 'C', true);
+            $this->pdf->Cell($usableWidth * 0.3, 7, '-'.number_format($incomeData->lab_refunds->cash ?? 0, 0), 1, 0, 'C', true);
+            $this->pdf->Cell($usableWidth * 0.3, 7, '-'.number_format($incomeData->lab_refunds->bank ?? 0, 0), 1, 1, 'C', true);
+            $this->pdf->SetTextColor(0, 0, 0);
+        }
+
         $this->pdf->Ln(8);
     }
 
@@ -304,6 +320,19 @@ class CashReconciliationReport
         $this->pdf->Cell($usableWidth * 0.3, 7, number_format($incomeData->total_cash_expenses, 0), 1, 0, 'C', $rowFill);
         $this->pdf->Cell($usableWidth * 0.3, 7, number_format($incomeData->total_bank_expenses, 0), 1, 1, 'C', $rowFill);
         $rowFill = ! $rowFill;
+
+        // Lab refunds row — already subtracted into net_cash/net_bank below, shown here for transparency
+        $labRefundsTotal = $incomeData->lab_refunds->total ?? 0;
+        if ($labRefundsTotal > 0) {
+            $this->pdf->SetFont('arial', 'B', 10);
+            $this->pdf->SetTextColor(185, 28, 28);
+            $this->pdf->SetFillColor($rowFill ? 252 : 255, $rowFill ? 252 : 255, $rowFill ? 253 : 255);
+            $this->pdf->Cell($usableWidth * 0.4, 7, 'مرتجعات المختبر', 1, 0, 'C', $rowFill);
+            $this->pdf->Cell($usableWidth * 0.3, 7, '-'.number_format($incomeData->lab_refunds->cash ?? 0, 0), 1, 0, 'C', $rowFill);
+            $this->pdf->Cell($usableWidth * 0.3, 7, '-'.number_format($incomeData->lab_refunds->bank ?? 0, 0), 1, 1, 'C', $rowFill);
+            $this->pdf->SetTextColor(0, 0, 0);
+            $rowFill = ! $rowFill;
+        }
 
         // Net balance row - emphasized
         $netCash = ($incomeData->net_cash ?? 0);
@@ -568,6 +597,7 @@ class CashReconciliationReport
                     'net_cash' => 0,
                     'net_bank' => 0,
                     'lab_income' => (object) ['total' => 0, 'cash' => 0, 'bank' => 0],
+                    'lab_refunds' => (object) ['total' => 0, 'cash' => 0, 'bank' => 0],
                     'service_income' => (object) ['total' => 0, 'cash' => 0, 'bank' => 0],
                 ];
             }

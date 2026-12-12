@@ -285,7 +285,7 @@ class UserPatientActivityReportController extends Controller
     private function mapPatient(Patient $patient): array
     {
         $visit = $patient->doctorVisit;
-        $labRequests = $visit?->labRequests ?? collect();
+        $labRequests = ($visit?->labRequests ?? collect())->whereNull('refunded_at');
         $requestedServices = $visit?->requestedServices ?? collect();
 
         // labrequests has no `count` column; each row is a single test (quantity 1).

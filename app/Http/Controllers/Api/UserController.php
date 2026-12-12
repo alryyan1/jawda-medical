@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\RoleResource;
 use App\Http\Resources\UserResource;
 use App\Models\LabRequest;
+use App\Models\LabRequestRefund;
 use App\Models\PaymentMethod;
 use App\Models\Shift;
 use App\Models\User;
@@ -264,10 +265,25 @@ class UserController extends Controller
         $totalCashService = $totalPaidService - $totalBankService;
         $totalCostCash = $totalCost - $totalCostBank;
 
+        // Lab refunds this user applied during this shift — real cash/bank paid
+        // back out of the drawer, independent of which shift the original lab
+        // request was paid in (so it isn't already netted out of $totalLab above).
+        $refundTotals = LabRequestRefund::query()
+            ->join('payment_methods', 'lab_request_refunds.payment_method_id', '=', 'payment_methods.id')
+            ->where('lab_request_refunds.shift_id', $shiftId)
+            ->where('lab_request_refunds.applied_by', $user->id)
+            ->whereNotNull('lab_request_refunds.applied_at')
+            ->selectRaw('SUM(lab_request_refunds.amount) as total_refunded')
+            ->selectRaw("SUM(CASE WHEN payment_methods.code != 'cash' THEN lab_request_refunds.amount ELSE 0 END) as total_refunded_bank")
+            ->first();
+        $totalLabRefunds = (float) ($refundTotals->total_refunded ?? 0);
+        $totalLabRefundsBank = (float) ($refundTotals->total_refunded_bank ?? 0);
+        $totalLabRefundsCash = $totalLabRefunds - $totalLabRefundsBank;
+
         $netTotal = $totalPaidService + $totalLab;
 
-        $netCash = ($totalCashService + $totallabCash) - $totalCostCash;
-        $netBank = ($totalBankService + $totalLabBank) - $totalCostBank;
+        $netCash = ($totalCashService + $totallabCash) - $totalCostCash - $totalLabRefundsCash;
+        $netBank = ($totalBankService + $totalLabBank) - $totalCostBank - $totalLabRefundsBank;
 
         $expenses = [
             'total_cash_expenses' => (float) $totalCostCash,
@@ -289,6 +305,11 @@ class UserController extends Controller
                     'total' => (float) $totalLab,
                     'bank' => (float) $totalLabBank,
                     'cash' => (float) $totallabCash,
+                ],
+                'lab_refunds' => [
+                    'total' => (float) $totalLabRefunds,
+                    'bank' => (float) $totalLabRefundsBank,
+                    'cash' => (float) $totalLabRefundsCash,
                 ],
                 'total' => (float) $totalPaidService + $totalLab,
                 'total_cash' => (float) $totalCashService + $totallabCash,

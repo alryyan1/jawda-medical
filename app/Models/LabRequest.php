@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * App\Models\LabRequest
@@ -104,6 +105,7 @@ class LabRequest extends Model
         'approve' => 'boolean',
         'endurance' => 'decimal:2',
         'is_paid' => 'boolean',
+        'refunded_at' => 'datetime',
         'result_status' => 'string',
         'authorized_at' => 'datetime',
         'created_at' => 'datetime',
@@ -164,6 +166,21 @@ class LabRequest extends Model
     public function doctorVisit(): BelongsTo
     {
         return $this->belongsTo(DoctorVisit::class); // Ensure DoctorVisit class is imported
+    }
+
+    public function refundRequests(): HasMany
+    {
+        return $this->hasMany(LabRequestRefund::class);
+    }
+
+    public function pendingRefundRequest(): HasOne
+    {
+        return $this->hasOne(LabRequestRefund::class)->pending()->latestOfMany();
+    }
+
+    public function scopeNotRefunded($query)
+    {
+        return $query->whereNull('refunded_at');
     }
 
     /**

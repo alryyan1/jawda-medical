@@ -339,6 +339,43 @@ class Shift extends Model
     }
 
     /**
+     * Total amount of lab request refunds applied during this shift,
+     * optionally filtered by the user who applied the refund.
+     */
+    public function refundedLab($user = null): float
+    {
+        $query = \App\Models\LabRequestRefund::query()
+            ->where('shift_id', $this->id)
+            ->whereNotNull('applied_at');
+
+        if ($user) {
+            $query->where('applied_by', $user);
+        }
+
+        return (float) $query->sum('amount');
+    }
+
+    /**
+     * Total amount of lab request refunds applied via a bank/non-cash
+     * payment method during this shift, optionally filtered by the user
+     * who applied the refund.
+     */
+    public function refundedLabBank($user = null): float
+    {
+        $query = \App\Models\LabRequestRefund::query()
+            ->join('payment_methods', 'lab_request_refunds.payment_method_id', '=', 'payment_methods.id')
+            ->where('lab_request_refunds.shift_id', $this->id)
+            ->whereNotNull('lab_request_refunds.applied_at')
+            ->where('payment_methods.code', '!=', 'cash');
+
+        if ($user) {
+            $query->where('lab_request_refunds.applied_by', $user);
+        }
+
+        return (float) $query->sum('lab_request_refunds.amount');
+    }
+
+    /**
      * Total amount paid for general services for this shift,
      * optionally filtered by a specific user who handled the deposit.
      */

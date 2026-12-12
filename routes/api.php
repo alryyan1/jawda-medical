@@ -31,6 +31,7 @@ use App\Http\Controllers\Api\ImageProxyController;
 use App\Http\Controllers\Api\Lab2LabController;
 use App\Http\Controllers\Api\LabRequestController;
 use App\Http\Controllers\Api\LabRequestDiscountReportController;
+use App\Http\Controllers\Api\LabRequestRefundController;
 use App\Http\Controllers\Api\MainTestController;
 use App\Http\Controllers\Api\MedicalAttachmentController;
 use App\Http\Controllers\Api\OfferController;
@@ -202,6 +203,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/doctor-shifts/compute-snapshot-batch', [DoctorShiftController::class, 'computeSnapshotBatch']);
     Route::put('/doctor-shifts/{doctorShift}/end', [DoctorShiftController::class, 'endShift']);
     Route::get('/doctor-shifts/{doctorShift}/financial-summary', [DoctorShiftController::class, 'showFinancialSummary']);
+    Route::post('/doctor-shifts/{doctorShift}/send-whatsapp', [DoctorShiftController::class, 'sendWhatsapp']);
     Route::get('/doctor-shifts/{doctorShift}/adjacent', [DoctorShiftController::class, 'adjacent']);
     Route::get('/doctor-shifts/{doctorShift}/users-payment-summary', [DoctorShiftController::class, 'usersPaymentSummary']);
     Route::get('/doctor-shifts/{doctorShift}/users-insurance-payment-summary', [DoctorShiftController::class, 'usersInsurancePaymentSummary']);
@@ -467,6 +469,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/labrequests/{labrequest}', [LabRequestController::class, 'update']);
     Route::delete('/labrequests/{labrequest}', [LabRequestController::class, 'destroy']);
     Route::post('/labrequests/{labrequest}/pay', [LabRequestController::class, 'recordPayment']);
+    Route::post('/labrequests/{labrequest}/refund-requests', [LabRequestRefundController::class, 'store']);
+    Route::get('/lab-request-refunds', [LabRequestRefundController::class, 'index']);
+    Route::post('/lab-request-refunds/{refund}/apply', [LabRequestRefundController::class, 'apply']);
     Route::post('/labrequests/{labrequest}/authorize', [LabRequestController::class, 'authorizeResults']);
     Route::post('/labrequests/{labRequest}/upload-image', [LabRequestController::class, 'uploadImage']);
     Route::delete('/labrequests/{labRequest}/remove-image', [LabRequestController::class, 'removeImage']);

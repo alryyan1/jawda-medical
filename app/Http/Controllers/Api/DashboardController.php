@@ -12,7 +12,6 @@ use App\Models\RequestedServiceDeposit;
 use App\Models\Shift;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
@@ -50,10 +49,9 @@ class DashboardController extends Controller
         $targetShift = null;
         if ($shiftId) {
             $targetShift = Shift::find($shiftId);
-        } elseif (!$shiftId && !$request->filled('date')) { // No shift, no date, get current open shift
+        } elseif (! $shiftId && ! $request->filled('date')) { // No shift, no date, get current open shift
             $targetShift = Shift::open()->latest('created_at')->first();
         }
-
 
         // --- Patients Today/In Shift ---
         // Counts distinct patients who had a DoctorVisit during the target period
@@ -64,7 +62,6 @@ class DashboardController extends Controller
             $patientsTodayQuery->whereDate('visit_date', $date);
         }
         $patientsTodayCount = $patientsTodayQuery->distinct('patient_id')->count('patient_id');
-
 
         // --- Doctors on Shift ---
         // Counts distinct doctors who have an active DoctorShift record for the target period
@@ -89,7 +86,6 @@ class DashboardController extends Controller
         }
         $doctorsOnShiftCount = $doctorsOnShiftQuery->distinct('doctor_id')->count('doctor_id');
 
-
         // --- Revenue Today/In Shift ---
         $totalRevenue = 0;
         $serviceRevenue = 0;
@@ -97,9 +93,9 @@ class DashboardController extends Controller
 
         // Service Revenue
         $serviceRevenueQuery = RequestedService::query();
-        
+
         if ($targetShift) {
-            $serviceRevenueQuery->whereHas('doctorVisit', function($query) use ($targetShift) {
+            $serviceRevenueQuery->whereHas('doctorVisit', function ($query) use ($targetShift) {
                 $query->where('shift_id', $targetShift->id);
             });
         } else {
@@ -122,9 +118,9 @@ class DashboardController extends Controller
 
         // Lab Revenue
         $labRevenueQuery = LabRequest::query();
-        
+
         if ($targetShift) {
-            $labRevenueQuery->whereHas('doctorVisit', function($query) use ($targetShift) {
+            $labRevenueQuery->whereHas('doctorVisit', function ($query) use ($targetShift) {
                 $query->where('shift_id', $targetShift->id);
             });
         } else {
@@ -134,6 +130,7 @@ class DashboardController extends Controller
         $labRevenue = $labRevenueQuery
             ->join('doctorvisits', 'labrequests.doctor_visit_id', '=', 'doctorvisits.id')
             ->join('patients', 'doctorvisits.patient_id', '=', 'patients.id')
+            ->whereNull('labrequests.refunded_at')
             ->selectRaw('SUM(
                 labrequests.price 
                 - (labrequests.price * labrequests.discount_per / 100)
@@ -144,7 +141,7 @@ class DashboardController extends Controller
                 END
             ) as total_revenue')
             ->value('total_revenue') ?? 0;
-            
+
         $totalRevenue = (float) $serviceRevenue + (float) $labRevenue;
 
         return response()->json([
@@ -152,7 +149,7 @@ class DashboardController extends Controller
                 'patientsToday' => $patientsTodayCount,
                 'doctorsOnShift' => $doctorsOnShiftCount,
                 'revenueToday' => round($totalRevenue, 2),
-            ]
+            ],
         ]);
     }
 
@@ -173,10 +170,10 @@ class DashboardController extends Controller
         $targetShift = null;
         if ($shiftId) {
             $targetShift = Shift::find($shiftId);
-        } elseif (!$shiftId && !$request->filled('date') && !$request->filled('from_date') && !$request->filled('to_date')) {
+        } elseif (! $shiftId && ! $request->filled('date') && ! $request->filled('from_date') && ! $request->filled('to_date')) {
             $targetShift = Shift::open()->latest('created_at')->first();
         }
-        
+
         // If from_date or to_date is provided, ensure both are set (default to today if only one is provided)
         if ($request->filled('from_date') || $request->filled('to_date')) {
             $fromDate = $fromDate ?? Carbon::today();
@@ -188,8 +185,9 @@ class DashboardController extends Controller
         // Lab Revenue (cash and bank)
         $labRevenueBaseQuery = LabRequest::query()
             ->join('doctorvisits', 'labrequests.doctor_visit_id', '=', 'doctorvisits.id')
-            ->join('patients', 'doctorvisits.patient_id', '=', 'patients.id');
-            
+            ->join('patients', 'doctorvisits.patient_id', '=', 'patients.id')
+            ->whereNull('labrequests.refunded_at');
+
         if ($targetShift) {
             $labRevenueBaseQuery->where('doctorvisits.shift_id', $targetShift->id);
         } elseif ($date) {
@@ -197,7 +195,7 @@ class DashboardController extends Controller
         } elseif ($fromDate && $toDate) {
             $labRevenueBaseQuery->whereBetween('labrequests.created_at', [
                 $fromDate->copy()->startOfDay(),
-                $toDate->copy()->endOfDay()
+                $toDate->copy()->endOfDay(),
             ]);
         }
 
@@ -224,7 +222,7 @@ class DashboardController extends Controller
         } elseif ($fromDate && $toDate) {
             $depositsQuery->whereBetween('created_at', [
                 $fromDate->copy()->startOfDay(),
-                $toDate->copy()->endOfDay()
+                $toDate->copy()->endOfDay(),
             ]);
         }
 
@@ -245,7 +243,7 @@ class DashboardController extends Controller
         } elseif ($fromDate && $toDate) {
             $costsQuery->whereBetween('created_at', [
                 $fromDate->copy()->startOfDay(),
-                $toDate->copy()->endOfDay()
+                $toDate->copy()->endOfDay(),
             ]);
         }
 
@@ -256,10 +254,10 @@ class DashboardController extends Controller
         $labDiscounts = (float) (clone $labRevenueBaseQuery)
             ->selectRaw('SUM(labrequests.price * labrequests.discount_per / 100) as total')
             ->value('total') ?? 0;
-        
+
         $serviceDiscountsQuery = RequestedService::query();
         if ($targetShift) {
-            $serviceDiscountsQuery->whereHas('doctorVisit', fn($q) => $q->where('shift_id', $targetShift->id));
+            $serviceDiscountsQuery->whereHas('doctorVisit', fn ($q) => $q->where('shift_id', $targetShift->id));
         } elseif ($date) {
             $serviceDiscountsQuery->whereDate('created_at', $date);
         } elseif ($fromDate && $toDate) {
@@ -287,7 +285,7 @@ class DashboardController extends Controller
         } elseif ($fromDate && $toDate) {
             $patientsCountQuery->whereBetween('visit_date', [
                 $fromDate->copy()->startOfDay(),
-                $toDate->copy()->endOfDay()
+                $toDate->copy()->endOfDay(),
             ]);
         }
         $patientsCount = $patientsCountQuery->distinct('patient_id')->count('patient_id');
@@ -314,7 +312,7 @@ class DashboardController extends Controller
                 'net_cash' => round($netCash, 2),
                 'net_bank' => round($netBank, 2),
                 'patients_count' => $patientsCount,
-            ]
+            ],
         ]);
     }
 

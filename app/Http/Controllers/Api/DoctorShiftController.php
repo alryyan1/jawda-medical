@@ -415,6 +415,7 @@ class DoctorShiftController extends Controller
         $summary = [
             'doctor_shift_id' => $doctorShift->id,
             'doctor_name' => $doctorShift->doctor->name,
+            'doctor_phone' => $doctorShift->doctor->phone,
             'start_time' => $doctorShift->start_time?->toIso8601String(),
             'end_time' => $doctorShift->end_time?->toIso8601String(),
             'status' => $doctorShift->status ? 'Open' : 'Closed',

@@ -42,6 +42,14 @@ class LabRequestResource extends JsonResource
             'endurance' => (float) $this->endurance,
             'is_paid' => (bool) $this->is_paid,
             'sample_id' => $this->sample_id,
+            'refunded_at' => $this->refunded_at?->toIso8601String(),
+            // Built from a plain null/resource check (not whenLoaded) — passing a
+            // MissingValue into LabRequestRefundResource's constructor crashes once
+            // this item is serialized inside a ::collection() call, since that path
+            // calls toArray() directly and skips the normal missing-value filtering.
+            'pending_refund_request' => $this->relationLoaded('pendingRefundRequest') && $this->pendingRefundRequest
+                ? new LabRequestRefundResource($this->pendingRefundRequest)
+                : null,
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
 

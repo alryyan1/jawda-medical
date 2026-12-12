@@ -3129,6 +3129,9 @@ class ReportController extends Controller
 
                 // Calculate income and endurance from lab requests for this visit
                 foreach ($visit->patientLabRequests as $lr) {
+                    if ($lr->refunded_at !== null) {
+                        continue;
+                    }
                     $labPrice = (float) $lr->price;
                     $labDiscount = ($labPrice * (float) ($lr->discount_per ?? 0)) / 100;
                     $labNetAfterDiscount = $labPrice - $labDiscount;
@@ -3264,68 +3267,88 @@ class ReportController extends Controller
 
         $doctor = Doctor::findOrFail($doctorId); // Ensure doctor exists
 
-        // Fetch doctor shifts for the specified doctor and date range
-        // The calculation relies on DoctorShift -> visits -> patient -> company
-        // and DoctorShift -> doctor -> doctor_credit() method
-        $doctorShifts = DoctorShift::with([
-            'doctor', // Needed for doctor_credit method context
-            'visits.patient.company', // Crucial for grouping by company and for doctor_credit context
-            'visits.requestedServices.service', // Needed if doctor_credit delves into services
-            'visits.patientLabRequests.mainTest',   // Needed if doctor_credit delves into labs
+        // Fetch the doctor's visits directly for the date range.
+        // The calculation relies on DoctorVisit -> patient -> company
+        // and Doctor -> doctor_credit() method.
+        $visits = DoctorVisit::with([
+            'patient.company', // Crucial for grouping by company and for doctor_credit context
+            'doctorShift', // Needed for doctor_credit's snapshotted percentages
+            'requestedServices.service', // Needed if doctor_credit delves into services
+            'patientLabRequests.mainTest',   // Needed if doctor_credit delves into labs
         ])
             ->where('doctor_id', $doctorId)
-            // Filter shifts that were active *during* any part of the date range
-            ->where(function ($query) use ($startDate, $endDate) {
-                $query->whereBetween('start_time', [$startDate, $endDate]) // Shifts started within period
-                    ->orWhere(function ($q) use ($startDate) { // Shifts started before but ended in period or are still open and started before end
-                        $q->where('start_time', '<', $startDate)
-                            ->where(function ($q2) use ($startDate) {
-                                $q2->whereNull('end_time')
-                                    ->orWhere('end_time', '>=', $startDate); // Corrected: shift ended on or after start of period
-                            });
-                    });
-            })
+            ->whereBetween('visit_date', [$startDate->toDateString(), $endDate->toDateString()])
             ->get();
 
         $companyTotals = [];
 
-        foreach ($doctorShifts as $shift) {
-            // Ensure the doctor context for doctor_credit is the one from the shift
-            $currentShiftDoctor = $shift->doctor;
-            if (! $currentShiftDoctor) {
+        $visitsForCompanyPatients = $visits->filter(function ($visit) {
+            return $visit->patient && $visit->patient->company_id;
+        });
+
+        foreach ($visitsForCompanyPatients as $visit) {
+            $company = $visit->patient->company; // Company model instance
+            if (! $company) {
                 continue;
             }
 
-            $visitsForCompanyPatients = $shift->visits->filter(function ($visit) {
-                return $visit->patient && $visit->patient->company_id;
-            });
+            $companyId = $company->id;
+            // The doctor_credit method on Doctor model should calculate entitlement for THIS visit
+            $entitlementFromThisVisit = $doctor->doctor_credit($visit, $visit->doctorShift);
 
-            foreach ($visitsForCompanyPatients as $visit) {
-                $company = $visit->patient->company; // Company model instance
-                if (! $company) {
-                    continue;
-                }
+            // Total income generated for the company from this visit's services and labs (net of discount, before endurance)
+            $incomeFromThisVisit = 0;
+            /** @var \App\Models\RequestedService $rs */
+            foreach ($visit->requestedServices as $rs) {
 
-                $companyId = $company->id;
-                // The doctor_credit method on Doctor model should calculate entitlement for THIS visit
-                $entitlementFromThisVisit = $currentShiftDoctor->doctor_credit($visit, $shift); // Pass 'company' if method requires type
-
-                if (! isset($companyTotals[$companyId])) {
-                    $companyTotals[$companyId] = [
-                        'company_id' => $companyId,
-                        'company_name' => $company->name,
-                        'total_entitlement' => 0,
-                    ];
-                }
-                $companyTotals[$companyId]['total_entitlement'] += $entitlementFromThisVisit;
+                $itemSubTotal = (float) $rs->price * (int) ($rs->count ?? 1);
+                $incomeFromThisVisit += $itemSubTotal;
             }
+            // foreach ($visit->patientLabRequests as $lr) {
+            //     $labPrice = (float) $lr->price;
+            //     $labDiscount = ($labPrice * (float) ($lr->discount_per ?? 0)) / 100;
+            //     $incomeFromThisVisit += $labPrice - $labDiscount;
+            // }
+
+            if (! isset($companyTotals[$companyId])) {
+                $companyTotals[$companyId] = [
+                    'company_id' => $companyId,
+                    'company_name' => $company->name,
+                    'total_entitlement' => 0,
+                    'total_income' => 0,
+                    'patient_ids' => [],
+                ];
+            }
+            $companyTotals[$companyId]['total_entitlement'] += $entitlementFromThisVisit;
+            $companyTotals[$companyId]['total_income'] += $incomeFromThisVisit;
+            $companyTotals[$companyId]['patient_ids'][$visit->patient_id] = true;
         }
 
         $reportData = array_values($companyTotals);
-        // Sort by company name or amount
-        usort($reportData, fn ($a, $b) => $request->input('sort_by', 'company_name') === 'amount'
-            ? ($b['total_entitlement'] <=> $a['total_entitlement']) // Desc by amount
-            : ($a['company_name'] <=> $b['company_name'])); // Asc by name
+        foreach ($reportData as &$row) {
+            $row['total_entitlement'] = round($row['total_entitlement'], 2);
+            $row['total_income'] = round($row['total_income'], 2);
+            $row['patient_count'] = count($row['patient_ids']);
+            unset($row['patient_ids']);
+        }
+        unset($row);
+
+        // Sort by company name, entitlement, income, or patient count
+        $sortBy = $request->input('sort_by', 'company_name');
+        $sortDirection = $request->input('sort_direction', 'asc');
+        usort($reportData, function ($a, $b) use ($sortBy, $sortDirection) {
+            if ($sortBy === 'total_income') {
+                $comparison = $a['total_income'] <=> $b['total_income'];
+            } elseif ($sortBy === 'total_entitlement' || $sortBy === 'amount') {
+                $comparison = $a['total_entitlement'] <=> $b['total_entitlement'];
+            } elseif ($sortBy === 'patient_count') {
+                $comparison = $a['patient_count'] <=> $b['patient_count'];
+            } else {
+                $comparison = $a['company_name'] <=> $b['company_name'];
+            }
+
+            return $sortDirection === 'desc' ? -$comparison : $comparison;
+        });
 
         return [
             'data' => $reportData,
@@ -3335,6 +3358,8 @@ class ReportController extends Controller
                 'to' => $endDate->toDateString(),
             ],
             'grand_total_entitlement' => collect($reportData)->sum('total_entitlement'),
+            'grand_total_income' => collect($reportData)->sum('total_income'),
+            'grand_total_patient_count' => collect($reportData)->sum('patient_count'),
         ];
     }
 
@@ -3355,6 +3380,8 @@ class ReportController extends Controller
         $doctorName = $reportContent['doctor_name'];
         $reportPeriod = $reportContent['report_period'];
         $grandTotalEntitlement = $reportContent['grand_total_entitlement'];
+        $grandTotalIncome = $reportContent['grand_total_income'];
+        $grandTotalPatientCount = $reportContent['grand_total_patient_count'];
 
         if (empty($dataForPdf)) {
             // Return a message or an empty PDF indicating no data
@@ -3367,10 +3394,10 @@ class ReportController extends Controller
         $pdf->AddPage();
         $fontname = 'helvetica';
 
-        $headers = ['شركة التأمين', 'إجمالي المستحقات للطبيب'];
+        $headers = ['شركة التأمين', 'عدد المرضى', 'إجمالي الدخل', 'إجمالي المستحقات للطبيب'];
         $pageWidth = $pdf->getPageWidth() - $pdf->getMargins()['left'] - $pdf->getMargins()['right'];
-        $colWidths = [$pageWidth * 0.65, $pageWidth * 0.35];
-        $alignments = ['R', 'C'];
+        $colWidths = [$pageWidth * 0.4, $pageWidth * 0.2, $pageWidth * 0.2, $pageWidth * 0.2];
+        $alignments = ['R', 'C', 'C', 'C'];
 
         $pdf->DrawTableHeader($headers, $colWidths, $alignments);
 
@@ -3382,6 +3409,8 @@ class ReportController extends Controller
             foreach ($dataForPdf as $row) {
                 $rowData = [
                     $row['company_name'],
+                    $row['patient_count'],
+                    number_format($row['total_income'], 2),
                     number_format($row['total_entitlement'], 2),
                 ];
                 $pdf->DrawTableRow($rowData, $colWidths, $alignments, $fill, 7);
@@ -3393,7 +3422,9 @@ class ReportController extends Controller
         if (! empty($dataForPdf)) {
             $pdf->SetFont($fontname, 'B', 10);
             $summaryRowPdf = [
-                'الإجمالي العام للمستحقات:',
+                'الإجمالي العام:',
+                $grandTotalPatientCount,
+                number_format($grandTotalIncome, 2),
                 number_format($grandTotalEntitlement, 2),
             ];
             $pdf->DrawTableRow($summaryRowPdf, $colWidths, $alignments, true, 8);
@@ -5294,6 +5325,7 @@ class ReportController extends Controller
                 DB::raw('GROUP_CONCAT(DISTINCT main_tests.main_test_name SEPARATOR ", ") as main_tests_names'),
             ])
             ->leftJoin('main_tests', 'labrequests.main_test_id', '=', 'main_tests.id')
+            ->whereNull('labrequests.refunded_at')
             ->groupBy('doctorvisits.id', 'patients.id', 'patients.name', 'doctors.name', 'users.name', 'companies.name', 'patients.created_at');
 
         // Apply shift filter
@@ -5346,6 +5378,7 @@ class ReportController extends Controller
                 DB::raw('SUM(CASE WHEN labrequests.is_bankak = 0 THEN labrequests.amount_paid ELSE 0 END) as total_cash'),
                 DB::raw('SUM(CASE WHEN labrequests.is_bankak = 1 THEN labrequests.amount_paid ELSE 0 END) as total_bank'),
             ])
+            ->whereNull('labrequests.refunded_at')
             ->groupBy('users.id', 'users.name');
 
         // Apply same filters as main query
@@ -5427,6 +5460,7 @@ class ReportController extends Controller
                 DB::raw('GROUP_CONCAT(DISTINCT main_tests.main_test_name SEPARATOR ", ") as main_tests_names'),
             ])
             ->leftJoin('main_tests', 'labrequests.main_test_id', '=', 'main_tests.id')
+            ->whereNull('labrequests.refunded_at')
             ->groupBy('doctorvisits.id', 'patients.id', 'patients.name', 'doctors.name', 'companies.name');
 
         // Apply shift filter
@@ -5478,6 +5512,7 @@ class ReportController extends Controller
                 DB::raw('SUM(CASE WHEN labrequests.is_bankak = 0 THEN labrequests.amount_paid ELSE 0 END) as total_cash'),
                 DB::raw('SUM(CASE WHEN labrequests.is_bankak = 1 THEN labrequests.amount_paid ELSE 0 END) as total_bank'),
             ])
+            ->whereNull('labrequests.refunded_at')
             ->groupBy('users.id', 'users.name');
 
         if ($request->filled('shift_id')) {

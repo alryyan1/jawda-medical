@@ -2,16 +2,16 @@
 
 namespace App\Services\Pdf;
 
-use TCPDF;
-use App\Models\Shift;
 use App\Models\DoctorVisit;
+use App\Models\Shift;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
+use TCPDF;
 
 class ShiftPatientsDiscountReport
 {
     private TCPDF $pdf;
+
     private array $data;
 
     public function __construct(array $data)
@@ -25,7 +25,7 @@ class ShiftPatientsDiscountReport
         $this->pdf = new TCPDF('P', 'mm', 'A4', true, 'UTF-8', false);
         $this->pdf->setFontSubsetting(true);
         $this->pdf->SetFont('arial', 'B', 10);
-        
+
         $this->pdf->SetCreator('Jawda Medical System');
         $this->pdf->SetAuthor('Jawda Medical System');
         $this->pdf->SetTitle($this->data['title']);
@@ -34,7 +34,7 @@ class ShiftPatientsDiscountReport
         $this->pdf->SetMargins(15, 20, 15);
         $this->pdf->SetHeaderMargin(5);
         $this->pdf->SetFooterMargin(10);
-        $this->pdf->SetAutoPageBreak(TRUE, 25);
+        $this->pdf->SetAutoPageBreak(true, 25);
         $this->pdf->setRTL(true);
         $this->pdf->AddPage();
     }
@@ -57,10 +57,10 @@ class ShiftPatientsDiscountReport
 
         $this->pdf->SetFont('arial', 'B', 16);
         $this->pdf->SetTextColor(45, 55, 72);
-        
+
         $this->pdf->Ln(4);
         $this->pdf->Cell(0, 10, $this->data['title'], 0, 1, 'C');
-        
+
         $this->pdf->SetDrawColor(45, 55, 72);
         $this->pdf->SetLineWidth(0.5);
         $lineY = $this->pdf->GetY();
@@ -76,10 +76,10 @@ class ShiftPatientsDiscountReport
 
         $this->pdf->SetFont('arial', 'B', 12);
         $this->pdf->SetTextColor(45, 55, 72);
-        
-        $this->pdf->Cell($usableWidth * 0.5, 8, 'الوردية: ' . $this->data['shiftName'], 0, 0, 'R');
-        $this->pdf->Cell($usableWidth * 0.5, 8, 'تاريخ الإنشاء: ' . $this->data['printDate'], 0, 1, 'L');
-        
+
+        $this->pdf->Cell($usableWidth * 0.5, 8, 'الوردية: '.$this->data['shiftName'], 0, 0, 'R');
+        $this->pdf->Cell($usableWidth * 0.5, 8, 'تاريخ الإنشاء: '.$this->data['printDate'], 0, 1, 'L');
+
         $this->pdf->Ln(10);
     }
 
@@ -133,8 +133,8 @@ class ShiftPatientsDiscountReport
                 $this->pdf->Cell($usableWidth * 0.2, 7, number_format($serviceDiscount, 2), 1, 0, 'C', $rowFill);
                 $this->pdf->SetFont('arial', 'B', 10);
                 $this->pdf->Cell($usableWidth * 0.2, 7, number_format($totalDiscount, 2), 1, 1, 'C', $rowFill);
-                
-                $rowFill = !$rowFill;
+
+                $rowFill = ! $rowFill;
             }
 
             // Totals Row
@@ -153,14 +153,14 @@ class ShiftPatientsDiscountReport
     {
         $pageWidth = $this->pdf->getPageWidth();
         $this->pdf->SetY(-18);
-        
+
         $this->pdf->SetDrawColor(220, 223, 230);
         $this->pdf->SetLineWidth(0.3);
         $this->pdf->Line(15, $this->pdf->GetY() - 3, $pageWidth - 15, $this->pdf->GetY() - 3);
-        
+
         $this->pdf->SetFont('arial', 'B', 8);
         $this->pdf->SetTextColor(107, 114, 128);
-        $footerText = 'صفحة ' . $this->pdf->getAliasNumPage() . ' من ' . $this->pdf->getAliasNbPages() . '  |  تم الإنشاء بواسطة نظام جوادة الطبي';
+        $footerText = 'صفحة '.$this->pdf->getAliasNumPage().' من '.$this->pdf->getAliasNbPages().'  |  تم الإنشاء بواسطة نظام جوادة الطبي';
         $this->pdf->Cell(0, 6, $footerText, 0, 0, 'C');
     }
 
@@ -174,7 +174,7 @@ class ShiftPatientsDiscountReport
             $shiftId = $validated['shift_id'];
             $shift = Shift::find($shiftId);
 
-            if (!$shift) {
+            if (! $shift) {
                 return ['error' => 'الوردية غير موجودة', 'status' => 404];
             }
 
@@ -182,7 +182,7 @@ class ShiftPatientsDiscountReport
             $doctorVisits = DoctorVisit::with([
                 'patient:id,name',
                 'requestedServices',
-                'labRequests'
+                'labRequests',
             ])->where('shift_id', $shiftId)->get();
 
             $patientsData = [];
@@ -197,14 +197,17 @@ class ShiftPatientsDiscountReport
 
                 foreach ($visits as $visit) {
                     foreach ($visit->requestedServices as $rs) {
-                        $discountFromPercentage = ($rs->price * $rs->count * (float)($rs->discount_per ?? 0)) / 100;
-                        $fixedDiscount = (float)($rs->discount ?? 0);
+                        $discountFromPercentage = ($rs->price * $rs->count * (float) ($rs->discount_per ?? 0)) / 100;
+                        $fixedDiscount = (float) ($rs->discount ?? 0);
                         $serviceDiscount += $discountFromPercentage + $fixedDiscount;
                     }
 
                     foreach ($visit->labRequests as $lr) {
-                        $discountFromPercentage = ($lr->price * (float)($lr->discount_per ?? 0)) / 100;
-                        $fixedDiscount = (float)($lr->discount ?? 0); // fallback if it exists
+                        if ($lr->refunded_at !== null) {
+                            continue;
+                        }
+                        $discountFromPercentage = ($lr->price * (float) ($lr->discount_per ?? 0)) / 100;
+                        $fixedDiscount = (float) ($lr->discount ?? 0); // fallback if it exists
                         $labDiscount += $discountFromPercentage + $fixedDiscount;
                     }
                 }
@@ -225,22 +228,23 @@ class ShiftPatientsDiscountReport
                 'title' => 'تقرير خصومات المرضى للوردية',
                 'shiftName' => $shift->name ?? "وردية #{$shiftId}",
                 'printDate' => date('Y-m-d H:i:s'),
-                'patients' => $patientsData
+                'patients' => $patientsData,
             ];
 
             $report = new self($pdfData);
             $pdfContent = $report->generate();
-            
-            $pdfFileName = 'shift-patients-discount-' . $shiftId . '-' . date('Y-m-d') . '.pdf';
+
+            $pdfFileName = 'shift-patients-discount-'.$shiftId.'-'.date('Y-m-d').'.pdf';
 
             return [
                 'content' => $pdfContent,
                 'filename' => $pdfFileName,
-                'status' => 200
+                'status' => 200,
             ];
 
         } catch (\Exception $e) {
-            Log::error('Shift Patients Discount PDF Generation Error: ' . $e->getMessage());
+            Log::error('Shift Patients Discount PDF Generation Error: '.$e->getMessage());
+
             return ['error' => $e->getMessage(), 'status' => 500];
         }
     }

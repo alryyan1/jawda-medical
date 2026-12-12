@@ -274,6 +274,9 @@ class Patient extends Model
     {
         $total = 0;
         foreach ($this->labrequests as $requested) {
+            if ($requested->refunded_at !== null) {
+                continue;
+            }
             if ($this->company) {
                 $total += $requested->endurance;
 
@@ -400,7 +403,7 @@ class Patient extends Model
     public function total_lab_value_unpaid()
     {
 
-        return $this->labrequests()->sum('labrequests.price');
+        return $this->labrequests()->whereNull('labrequests.refunded_at')->sum('labrequests.price');
 
     }
 
@@ -465,6 +468,9 @@ class Patient extends Model
     {
         $total = 0;
         foreach ($this->labrequests as $labrequest) {
+            if ($labrequest->refunded_at !== null) {
+                continue;
+            }
             if ($user) {
                 if ($labrequest->user_deposited != $user) {
                     continue;
