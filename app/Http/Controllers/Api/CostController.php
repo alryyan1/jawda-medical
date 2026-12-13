@@ -83,17 +83,17 @@ class CostController extends Controller
             - ($totals['total_cost'] - $totals['total_cost_bank']);
         $availableBank = $totals['total_bank_service'] + $totals['total_lab_bank'] - $totals['total_cost_bank'];
 
-        if ($cashInput > $availableCash + 0.01) {
-            throw ValidationException::withMessages([
-                'amount_cash_input' => 'المبلغ النقدي يتجاوز الرصيد النقدي المتاح ('.number_format($availableCash, 2).').',
-            ]);
-        }
+        // if ($cashInput > $availableCash + 0.01) {
+        //     throw ValidationException::withMessages([
+        //         'amount_cash_input' => 'المبلغ النقدي يتجاوز الرصيد النقدي المتاح ('.number_format($availableCash, 2).').',
+        //     ]);
+        // }
 
-        if ($bankInput > $availableBank + 0.01) {
-            throw ValidationException::withMessages([
-                'amount_bank_input' => 'المبلغ البنكي يتجاوز الرصيد البنكي المتاح ('.number_format($availableBank, 2).').',
-            ]);
-        }
+        // if ($bankInput > $availableBank + 0.01) {
+        //     throw ValidationException::withMessages([
+        //         'amount_bank_input' => 'المبلغ البنكي يتجاوز الرصيد البنكي المتاح ('.number_format($availableBank, 2).').',
+        //     ]);
+        // }
 
         $cost = Cost::create([
             'shift_id' => $validated['shift_id'],

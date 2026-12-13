@@ -11,6 +11,7 @@ use App\Models\DoctorVisit;
 use App\Models\Setting;
 use App\Models\Shift;
 use App\Models\User;
+use App\Services\WhatsAppCloudApiService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -19,6 +20,10 @@ use Illuminate\Support\Facades\Log;
 
 class DoctorShiftController extends Controller
 {
+    public const WHATSAPP_SHIFT_SUMMARY_TEMPLATE = 'doctor_shift_summary_v4';
+
+    public const WHATSAPP_SHIFT_SUMMARY_LANGUAGE = 'ar';
+
     /**
      * Check if the current shift is closed and prevent doctor shift creation if so
      */
@@ -433,6 +438,69 @@ class DoctorShiftController extends Controller
         ];
 
         return response()->json(['data' => $summary]);
+    }
+
+    /**
+     * Sends the doctor a WhatsApp summary of this shift session (cash vs.
+     * insurance patient counts and entitlements, plus the total) via the
+     * "doctor_shift_summary_v3" template, to their own phone number unless
+     * one is supplied explicitly.
+     */
+    public function sendWhatsapp(Request $request, DoctorShift $doctorShift): \Illuminate\Http\JsonResponse
+    {
+        $request->validate([
+            'phone' => ['nullable', 'string', 'max:30'],
+        ]);
+
+        $doctorShift->loadMissing('doctor');
+
+        if (! $doctorShift->doctor) {
+            return response()->json(['success' => false, 'error' => 'لا يوجد طبيب مرتبط بهذه الوردية.'], 422);
+        }
+
+        $phone = $request->input('phone') ?: $doctorShift->doctor->phone;
+        $formattedPhone = WhatsAppCloudApiService::formatPhoneNumber($phone ?? '');
+
+        if (! $formattedPhone) {
+            return response()->json(['success' => false, 'error' => 'لا يوجد رقم هاتف صالح لإرسال الملخص إليه.'], 422);
+        }
+
+        $financials = $doctorShift->financialSummaryFast();
+        $cashPatientsCount = $doctorShift->visits()->whereHas('patient', fn ($q) => $q->whereNull('company_id'))->count();
+        $insurancePatientsCount = $doctorShift->visits()->whereHas('patient', fn ($q) => $q->whereNotNull('company_id'))->count();
+
+        $components = [
+            [
+                'type' => 'body',
+                'parameters' => [
+                    ['type' => 'text', 'text' => $doctorShift->doctor->name],
+                    ['type' => 'text', 'text' => (string) $cashPatientsCount],
+                    ['type' => 'text', 'text' => number_format($financials['doctor_credit_cash'], 2)],
+                    ['type' => 'text', 'text' => (string) $insurancePatientsCount],
+                    ['type' => 'text', 'text' => number_format($financials['doctor_credit_insurance'], 2)],
+                    ['type' => 'text', 'text' => number_format($financials['total_doctor_share'], 2)],
+                ],
+            ],
+        ];
+
+        try {
+            $result = (new WhatsAppCloudApiService)->sendTemplateMessage(
+                $formattedPhone,
+                self::WHATSAPP_SHIFT_SUMMARY_TEMPLATE,
+                self::WHATSAPP_SHIFT_SUMMARY_LANGUAGE,
+                $components
+            );
+        } catch (\Throwable $e) {
+            Log::error('DoctorShiftController::sendWhatsapp failed: '.$e->getMessage());
+
+            return response()->json(['success' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        if (! $result['success']) {
+            Log::error('DoctorShiftController::sendWhatsapp failed: '.($result['error'] ?? 'Unknown error'));
+        }
+
+        return response()->json($result, $result['success'] ? 200 : 422);
     }
 
     public function getDoctorsWithShiftStatus(Request $request)
