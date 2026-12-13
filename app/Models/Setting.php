@@ -42,6 +42,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $welcome_message
  * @property bool $send_welcome_message
  * @property bool $enforce_unpaid_services_guard
+ * @property bool $enable_doctor_visit_delete
  *
  * @method static \Illuminate\Database\Eloquent\Builder|Setting newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder|Setting newQuery()
@@ -156,6 +157,7 @@ class Setting extends Model
         'discount_request_phone',
         'enforce_shift_hours',
         'enforce_unpaid_services_guard',
+        'enable_doctor_visit_delete',
         'require_patient_phone',
         'show_patient_address_field',
         'whatsapp_result_template_name',
@@ -208,6 +210,7 @@ class Setting extends Model
         'prevent_backdated_entry' => 'boolean',
         'enforce_shift_hours' => 'boolean',
         'enforce_unpaid_services_guard' => 'boolean',
+        'enable_doctor_visit_delete' => 'boolean',
         'require_patient_phone' => 'boolean',
         'show_patient_address_field' => 'boolean',
         'whatsapp_result_template_name' => 'string',

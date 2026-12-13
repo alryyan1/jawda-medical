@@ -237,6 +237,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Doctor Visits
     Route::get('/visits-summary', [DoctorVisitController::class, 'summaryIndex']);
+    Route::get('/doctor-visits/trashed', [DoctorVisitController::class, 'trashed']);
+    Route::post('/doctor-visits/{id}/restore', [DoctorVisitController::class, 'restore']);
     Route::put('/doctor-visits/{doctorVisit}/status', [DoctorVisitController::class, 'updateStatus']);
     Route::apiResource('doctor-visits', DoctorVisitController::class);
 

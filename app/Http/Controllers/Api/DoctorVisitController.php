@@ -9,6 +9,7 @@ use App\Models\Doctor;
 use App\Models\DoctorShift;
 use App\Models\DoctorVisit;
 use App\Models\Patient;
+use App\Models\Setting;
 use App\Models\Shift;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -348,11 +349,15 @@ class DoctorVisitController extends Controller
     }
 
     /**
-     * Remove the specified doctor visit from storage.
-     * Use with caution. Usually, visits are 'cancelled' rather than deleted.
+     * Remove the specified doctor visit from storage (soft delete).
+     * Gated by the 'enable_doctor_visit_delete' application setting.
      */
     public function destroy(DoctorVisit $doctorVisit)
     {
+        if (! Setting::instance()?->enable_doctor_visit_delete) {
+            return response()->json(['message' => 'ميزة حذف الزيارات غير مفعلة من الإعدادات.'], 403);
+        }
+
         // Add checks: e.g., cannot delete if services are requested or payments made.
         if ($doctorVisit->requestedServices()->exists()) { // || $doctorVisit->payments()->exists()) {
             return response()->json(['message' => 'لا يمكن حذف الزيارة لارتباطها بخدمات مطلوبة أو مدفوعات.'], 403);
@@ -360,6 +365,38 @@ class DoctorVisitController extends Controller
         $doctorVisit->delete();
 
         return response()->json(null, 204);
+    }
+
+    /**
+     * List soft-deleted doctor visits.
+     */
+    public function trashed()
+    {
+        $visits = DoctorVisit::onlyTrashed()
+            ->with(['patient:id,name,phone', 'doctor:id,name'])
+            ->orderByDesc('deleted_at')
+            ->get();
+
+        return DoctorVisitResource::collection($visits);
+    }
+
+    /**
+     * Restore a soft-deleted doctor visit.
+     */
+    public function restore(string $id)
+    {
+        $doctorVisit = DoctorVisit::withTrashed()->findOrFail($id);
+
+        if (! $doctorVisit->trashed()) {
+            return response()->json(['message' => 'الزيارة غير محذوفة.'], 400);
+        }
+
+        $doctorVisit->restore();
+
+        return response()->json([
+            'message' => 'تم استعادة الزيارة بنجاح.',
+            'data' => new DoctorVisitResource($doctorVisit->load(['patient', 'doctor'])),
+        ]);
     }
 
     /**

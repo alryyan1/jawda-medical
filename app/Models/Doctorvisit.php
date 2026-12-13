@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
  * @property int $id
@@ -15,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property int|null $doctor_shift_id
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property \Illuminate\Support\Carbon|null $updated_at
+ * @property \Illuminate\Support\Carbon|null $deleted_at
  * @property bool $is_new Is this a new patient visit or a follow-up for an existing issue?
  * @property int $number Original "number" column, clarify purpose. Queue number?
  * @property bool $only_lab Is this visit solely for lab work without doctor consultation?
@@ -71,7 +73,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  */
 class DoctorVisit extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     // If your table name is 'doctorvisits' (plural)
     protected $table = 'doctorvisits';
