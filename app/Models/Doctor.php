@@ -162,6 +162,13 @@ class Doctor extends Model
                 continue;
             }
 
+            // A refunded service earns the doctor nothing, regardless of rate
+            // type — fixed-fee rates below don't depend on amount_paid at all,
+            // so without this check a refunded service would still pay out.
+            if ($service->refunded_at !== null) {
+                continue;
+            }
+
             $total += $doctorvisit->patient->company_id
                 ? $this->calcCompanyCredit($service, $companyPercentage)
                 : $this->calcCashCredit($service, $cashPercentage);

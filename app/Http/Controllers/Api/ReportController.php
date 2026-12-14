@@ -819,7 +819,8 @@ class ReportController extends Controller
                     ->withSum('costs', 'amount')
                     ->withSum('deposits', 'amount')
                     ->withSum(['deposits as bank_deposits_sum' => fn ($q) => $q->where('is_bank', 1)], 'amount')
-                    ->withSum(['deposits as cash_deposits_sum' => fn ($q) => $q->where('is_bank', 0)], 'amount');
+                    ->withSum(['deposits as cash_deposits_sum' => fn ($q) => $q->where('is_bank', 0)], 'amount')
+                    ->withSum(['refundRequests as applied_refunds_sum' => fn ($q) => $q->applied()], 'amount');
             },
         ])->find($doctor_shift_id);
 

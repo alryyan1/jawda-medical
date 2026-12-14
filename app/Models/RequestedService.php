@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * @property int $id
@@ -94,6 +96,7 @@ class RequestedService extends Model
         'done_by_user_id',
         'done_at',
         'approval',
+        'refunded_at',
     ];
 
     protected $casts = [
@@ -109,6 +112,7 @@ class RequestedService extends Model
         'done' => 'boolean',
         'done_at' => 'datetime',
         'approval' => 'boolean',
+        'refunded_at' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];
@@ -167,6 +171,21 @@ class RequestedService extends Model
     public function costs()
     {
         return $this->hasMany(RequestedServiceCost::class, 'requested_service_id');
+    }
+
+    public function refundRequests(): HasMany
+    {
+        return $this->hasMany(RequestedServiceRefund::class);
+    }
+
+    public function pendingRefundRequest(): HasOne
+    {
+        return $this->hasOne(RequestedServiceRefund::class)->pending()->latestOfMany();
+    }
+
+    public function scopeNotRefunded($query)
+    {
+        return $query->whereNull('refunded_at');
     }
 
     /**
@@ -271,5 +290,23 @@ class RequestedService extends Model
         }
 
         return parent::getAttributeValue($key);
+    }
+
+    /**
+     * Total of applied refunds against this service. Reconstructs the amount
+     * actually collected before a refund, since applying a refund clears the
+     * underlying deposits (zeroing amount_paid) — financial reports for a
+     * shift need to show what was really paid and what was refunded
+     * separately, rather than a figure that silently reads as "never paid".
+     * Uses the eager-loaded `applied_refunds_sum` aggregate when available to
+     * avoid a query per service (mirrors totalDeposits()).
+     */
+    public function totalAppliedRefunds(): float
+    {
+        if (array_key_exists('applied_refunds_sum', $this->attributes)) {
+            return (float) ($this->attributes['applied_refunds_sum'] ?? 0);
+        }
+
+        return (float) $this->refundRequests()->applied()->sum('amount');
     }
 }

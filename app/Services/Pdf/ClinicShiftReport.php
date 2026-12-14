@@ -87,7 +87,10 @@ class ClinicShiftReport extends TCPDF
         $this->SetTextColorArray(self::COLOR_MUTED);
         $doctorLabel = $this->doctorShift->doctor->name ?? '-';
         $specialistLabel = $this->doctorShift->doctor->specialist->name ?? null;
-        $subtitle = 'د. '.$doctorLabel.($specialistLabel ? ' — '.$specialistLabel : '').'   |   مناوبة رقم '.$this->doctorShift->id;
+        $cashPercentage = $this->doctorShift->snap_doctor_cash_percentage ?? $this->doctorShift->doctor->cash_percentage;
+        $insurancePercentage = $this->doctorShift->snap_doctor_insurance_percentage ?? $this->doctorShift->doctor->company_percentage;
+        $percentageLabel = 'نقدي '.number_format($cashPercentage, 1).'% — تأمين '.number_format($insurancePercentage, 1).'%';
+        $subtitle = 'د. '.$doctorLabel.' ('.$percentageLabel.')'.($specialistLabel ? ' — '.$specialistLabel : '').'   |   مناوبة رقم '.$this->doctorShift->id;
         $this->Cell($this->pageUsableWidth, 6, $subtitle, 0, 1, 'C');
 
         $this->Ln(2);
@@ -150,49 +153,100 @@ class ClinicShiftReport extends TCPDF
     }
 
     /**
-     * Financial summary rendered as a plain two-row bordered table:
-     * labels on top, values beneath — no color coding.
+     * Financial summary: two bordered tables side by side splitting the
+     * page — one for cash (non-insurance) patients, one for insurance /
+     * company patients — see renderTwoColumnTables().
      */
     protected function renderFinancialSummary(): void
     {
-        $visitsCount = $this->doctorShift->visits->where('only_lab', 0)->count();
         $cashCredit = $this->doctorShift->doctor_credit_cash();
         $companyCredit = $this->doctorShift->doctor_credit_company();
-        $netCenter = $this->doctorShift->total_paid_services() - $cashCredit - $companyCredit;
-        $cashPercentage = $this->doctorShift->snap_doctor_cash_percentage ?? $this->doctorShift->doctor->cash_percentage;
-        $insurancePercentage = $this->doctorShift->snap_doctor_insurance_percentage ?? $this->doctorShift->doctor->company_percentage;
 
-        $labels = ['إجمالي المرضى', 'نسبة النقدي', 'نسبة التأمين', 'استحقاق نقدي', 'استحقاق تأمين', 'صافي المركز'];
-        $values = [
-            (string) $visitsCount,
-            number_format($cashPercentage, 1).'%',
-            number_format($insurancePercentage, 1).'%',
-            number_format($cashCredit, 1),
-            number_format($companyCredit, 1),
-            number_format($netCenter, 1),
-        ];
+        // "المدفوع" here means all non-insurance patients' payments, cash and
+        // bank combined — not the cash-only bucket. Refunds clear the
+        // underlying deposits, so without adding it back this would read as
+        // "never paid" instead of "paid, then refunded". Insurance patients
+        // are never refunded, so their table has no refund column — its
+        // basis is the billed service amount, not a collected payment.
+        $refundedCash = $this->doctorShift->total_refunded_cash();
+        $grossCashPaid = $this->doctorShift->clinic_cash() + $this->doctorShift->clinic_bank() + $refundedCash;
+        $grossInsuranceAmount = $this->doctorShift->total_services_insurance();
 
-        $width = $this->pageUsableWidth / count($labels);
+        $this->renderTwoColumnTables(
+            [
+                'title' => 'المرضى غير التأمين',
+                'headers' => ['عدد المرضى', 'المدفوع', 'المسترجع', 'صافي الاستحقاق النقدي'],
+                'values' => [
+                    (string) $this->doctorShift->count_cash(),
+                    number_format($grossCashPaid, 1),
+                    number_format($refundedCash, 1),
+                    number_format($cashCredit, 1),
+                ],
+            ],
+            [
+                'title' => 'مرضى التأمين / الشركات',
+                'headers' => ['عدد المرضى', 'اجمالي المبلغ', 'الاستحقاق من التأمين'],
+                'values' => [
+                    (string) $this->doctorShift->count_insurance(),
+                    number_format($grossInsuranceAmount, 1),
+                    number_format($companyCredit, 1),
+                ],
+            ]
+        );
+
+        $this->Ln(5);
+    }
+
+    /**
+     * Renders two bordered summary tables side by side, splitting the page
+     * in half. $firstTable is drawn first — under this report's RTL cell
+     * flow that places it on the right (the natural first-read position for
+     * Arabic), with $secondTable to its left.
+     *
+     * @param  array{title: string, headers: string[], values: string[]}  $firstTable
+     * @param  array{title: string, headers: string[], values: string[]}  $secondTable
+     */
+    protected function renderTwoColumnTables(array $firstTable, array $secondTable): void
+    {
+        $gap = 6.0;
+        $tableWidth = ($this->pageUsableWidth - $gap) / 2;
+        $firstColWidth = $tableWidth / count($firstTable['headers']);
+        $secondColWidth = $tableWidth / count($secondTable['headers']);
 
         $this->SetDrawColorArray(self::COLOR_BORDER);
         $this->SetLineWidth(0.15);
 
-        // Label row
+        // Title row
+        $this->setFont('arial', 'B', 11);
+        $this->SetFillColor(235, 235, 235);
+        $this->SetTextColorArray(self::COLOR_TEXT);
+        $this->Cell($tableWidth, 8, $firstTable['title'], 1, 0, 'C', true);
+        $this->Cell($gap, 8, '', 0, 0);
+        $this->Cell($tableWidth, 8, $secondTable['title'], 1, 1, 'C', true);
+
+        // Header row
         $this->setFont('arial', 'B', 10);
         $this->SetFillColorArray(self::COLOR_HEADER_FILL);
-        $this->SetTextColorArray(self::COLOR_TEXT);
-        foreach ($labels as $i => $label) {
-            $this->Cell($width, 8, $label, 1, $i === count($labels) - 1 ? 1 : 0, 'C', true);
+        foreach ($firstTable['headers'] as $label) {
+            $this->Cell($firstColWidth, 8, $label, 1, 0, 'C', true);
+        }
+        $this->Cell($gap, 8, '', 0, 0);
+        foreach ($secondTable['headers'] as $i => $label) {
+            $isLast = $i === count($secondTable['headers']) - 1;
+            $this->Cell($secondColWidth, 8, $label, 1, $isLast ? 1 : 0, 'C', true);
         }
 
         // Value row
         $this->setFont('arial', 'B', 13);
         $this->SetFillColor(255, 255, 255);
-        foreach ($values as $i => $value) {
-            $this->Cell($width, 10, $value, 1, $i === count($values) - 1 ? 1 : 0, 'C', true);
+        foreach ($firstTable['values'] as $value) {
+            $this->Cell($firstColWidth, 10, $value, 1, 0, 'C', true);
         }
-
-        $this->Ln(5);
+        $this->Cell($gap, 10, '', 0, 0);
+        foreach ($secondTable['values'] as $i => $value) {
+            $isLast = $i === count($secondTable['values']) - 1;
+            $this->Cell($secondColWidth, 10, $value, 1, $isLast ? 1 : 0, 'C', true);
+        }
     }
 
     protected function renderPatientsTable(): void
@@ -201,6 +255,7 @@ class ClinicShiftReport extends TCPDF
         $cols = [
             ['w' => 10, 't' => 'رقم', 'a' => 'C'],
             ['w' => 42, 't' => 'اسم المريض', 'a' => 'C'],
+            ['w' => 14, 't' => 'مسترجع', 'a' => 'C'],
             ['w' => 26, 't' => 'الشركة', 'a' => 'C'],
             ['w' => 20, 't' => 'إجمالي', 'a' => 'C'],
             ['w' => 20, 't' => 'نقداً', 'a' => 'C'],
@@ -282,15 +337,25 @@ class ClinicShiftReport extends TCPDF
                 $companyName .= ' (تأمين)';
             }
 
+            $refundedAmount = $visit->totalRefundedServices();
+            $hasRefund = $refundedAmount > 0;
+
+            // Applying a refund clears the underlying deposits, zeroing what
+            // this visit reads as paid — add it back here so the row still
+            // shows what was actually collected (the ✓ column above already
+            // flags that it was refunded, instead of this column silently
+            // reading as "never paid"). Refunded amounts are reconstructed
+            // into the cash bucket, matching the summary tables above.
             $rowData = [
                 $visit->number,
                 $visit->patient->name ?? '-',
+                $hasRefund ? "\u{2713}" : '',
                 $companyName,
                 number_format($visit->total_services($currentDoctor), 1),
-                number_format($visit->total_paid_services() - $visit->bankak_service(), 1),
+                number_format($visit->total_paid_services() - $visit->bankak_service() + $refundedAmount, 1),
                 number_format($visit->bankak_service(), 1),
                 number_format($totalDiscount, 1),
-                number_format($doctorCredit, 1),  // index 7 — will be rendered as clickable
+                number_format($doctorCredit, 1),  // index 8 — will be rendered as clickable
                 number_format($netCenter, 1),
             ];
 
@@ -298,7 +363,7 @@ class ClinicShiftReport extends TCPDF
 
             // Calc max height for cell
             $servicesTextForHeight = strip_tags($servicesHtml);
-            $servicesLines = $this->getNumLines($servicesTextForHeight, $cols[9]['w']);
+            $servicesLines = $this->getNumLines($servicesTextForHeight, $cols[10]['w']);
             $rowHeight = max($h, $servicesLines * 5) + 2;
 
             // Check page break
@@ -308,17 +373,23 @@ class ClinicShiftReport extends TCPDF
             }
 
             foreach ($rowData as $i => $val) {
-                $align = in_array($i, [3, 4, 5, 6, 7, 8]) ? 'C' : $cols[$i]['a'];
+                $align = in_array($i, [4, 5, 6, 7, 8, 9]) ? 'C' : $cols[$i]['a'];
 
-                if ($i === 7) {
+                if ($i === 8) {
                     // Cell() has a built-in $link param — simpler and RTL-safe
                     // $this->SetTextColorArray(self::COLOR_LINK);
                     // $this->setFont('arial', 'BU', 9);
                     $this->Cell($cols[$i]['w'], $rowHeight, $val, 'B', 0, 'C', true, $visitBreakdownUrl);
                     $this->setFont('arial', '', 9);
                     // $this->SetTextColorArray(self::COLOR_TEXT);
-                } elseif ($i === 2 && $isInsurance) {
+                } elseif ($i === 3 && $isInsurance) {
                     // $this->setFont('arial', 'I', 8.5);
+                    $this->MultiCell($cols[$i]['w'], $rowHeight, $val, 'B', $align, true, 0, null, null, true, 0, false, true, $rowHeight, 'M');
+                    $this->setFont('arial', '', 9);
+                } elseif ($i === 2 && $val !== '') {
+                    // "arial" (WGL4 charset) doesn't include the check mark glyph —
+                    // dejavusansb does, and is already bundled with TCPDF.
+                    $this->setFont('dejavusansb', '', 10);
                     $this->MultiCell($cols[$i]['w'], $rowHeight, $val, 'B', $align, true, 0, null, null, true, 0, false, true, $rowHeight, 'M');
                     $this->setFont('arial', '', 9);
                 } else {
@@ -332,11 +403,11 @@ class ClinicShiftReport extends TCPDF
             $currentY = $this->GetY();
 
             // Draw background and border first for the services cell
-            $this->Cell($cols[9]['w'], $rowHeight, '', 'B', 0, 'R', true);
+            $this->Cell($cols[10]['w'], $rowHeight, '', 'B', 0, 'R', true);
 
             // Now write HTML content over it
             $this->SetXY($currentX, $currentY);
-            $this->writeHTMLCell($cols[9]['w'], $rowHeight, $currentX, $currentY, $servicesHtml, 0, 1, false, true, 'R', true);
+            $this->writeHTMLCell($cols[10]['w'], $rowHeight, $currentX, $currentY, $servicesHtml, 0, 1, false, true, 'R', true);
 
             $this->SetTextColorArray(self::COLOR_TEXT);
         }
@@ -350,6 +421,7 @@ class ClinicShiftReport extends TCPDF
         $totalServices = $this->doctorShift->total_services();
         $totalPaid = $this->doctorShift->total_paid_services();
         $totalBank = $this->doctorShift->total_bank();
+        $totalRefundedCash = $this->doctorShift->total_refunded_cash();
 
         $grandDiscount = 0;
         foreach ($visits as $v) {
@@ -363,14 +435,14 @@ class ClinicShiftReport extends TCPDF
         $totalDoctor = $this->doctorShift->doctor_credit_cash() + $this->doctorShift->doctor_credit_company();
         $totalNetCenter = $totalPaid - $totalDoctor;
 
-        $this->Cell($cols[0]['w'] + $cols[1]['w'] + $cols[2]['w'], 9, 'الإجمالي العام للمناوبة', 'TB', 0, 'C', true);
-        $this->Cell($cols[3]['w'], 9, number_format($totalServices, 1), 'TB', 0, 'C', true);
-        $this->Cell($cols[4]['w'], 9, number_format($totalPaid - $totalBank, 1), 'TB', 0, 'C', true);
-        $this->Cell($cols[5]['w'], 9, number_format($totalBank, 1), 'TB', 0, 'C', true);
-        $this->Cell($cols[6]['w'], 9, number_format($grandDiscount, 1), 'TB', 0, 'C', true);
-        $this->Cell($cols[7]['w'], 9, number_format($totalDoctor, 1), 'TB', 0, 'C', true);
-        $this->Cell($cols[8]['w'], 9, number_format($totalNetCenter, 1), 'TB', 0, 'C', true);
-        $this->Cell($cols[9]['w'], 9, '', 'TB', 1, 'C', true);
+        $this->Cell($cols[0]['w'] + $cols[1]['w'] + $cols[2]['w'] + $cols[3]['w'], 9, 'الإجمالي العام للمناوبة', 'TB', 0, 'C', true);
+        $this->Cell($cols[4]['w'], 9, number_format($totalServices, 1), 'TB', 0, 'C', true);
+        $this->Cell($cols[5]['w'], 9, number_format($totalPaid - $totalBank + $totalRefundedCash, 1), 'TB', 0, 'C', true);
+        $this->Cell($cols[6]['w'], 9, number_format($totalBank, 1), 'TB', 0, 'C', true);
+        $this->Cell($cols[7]['w'], 9, number_format($grandDiscount, 1), 'TB', 0, 'C', true);
+        $this->Cell($cols[8]['w'], 9, number_format($totalDoctor, 1), 'TB', 0, 'C', true);
+        $this->Cell($cols[9]['w'], 9, number_format($totalNetCenter, 1), 'TB', 0, 'C', true);
+        $this->Cell($cols[10]['w'], 9, '', 'TB', 1, 'C', true);
 
         // Hint below totals row
         $this->setFont('arial', 'I', 8);

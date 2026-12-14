@@ -100,6 +100,7 @@ class VisitServiceController extends Controller
                 'depositUser:id,name',
                 'performingDoctor:id,name',
                 'doneByUser:id,name',
+                'pendingRefundRequest.requestedByUser:id,name',
             ])
             ->withSum('costs', 'amount')
             ->orderBy('created_at', 'desc')

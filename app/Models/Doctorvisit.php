@@ -469,6 +469,16 @@ class DoctorVisit extends Model
         return $total;
     }
 
+    /**
+     * Total refunded amount across this visit's services — see
+     * RequestedService::totalAppliedRefunds(). Together with total_paid_services()
+     * this reconstructs the gross amount originally collected for the visit.
+     */
+    public function totalRefundedServices(): float
+    {
+        return (float) $this->requestedServices->sum(fn (RequestedService $rs) => $rs->totalAppliedRefunds());
+    }
+
     public function totalEnduranceWillPay()
     {
         $total = 0;

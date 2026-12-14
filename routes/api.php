@@ -47,6 +47,7 @@ use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\RequestedServiceCostController;
 use App\Http\Controllers\Api\RequestedServiceDepositController;
 use App\Http\Controllers\Api\RequestedServiceDiagnosisController;
+use App\Http\Controllers\Api\RequestedServiceRefundController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\SampleCollectionController;
 use App\Http\Controllers\Api\ServiceController;
@@ -474,6 +475,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/labrequests/{labrequest}/refund-requests', [LabRequestRefundController::class, 'store']);
     Route::get('/lab-request-refunds', [LabRequestRefundController::class, 'index']);
     Route::post('/lab-request-refunds/{refund}/apply', [LabRequestRefundController::class, 'apply']);
+    Route::post('/requested-services/{requestedService}/refund-requests', [RequestedServiceRefundController::class, 'store']);
+    Route::get('/requested-service-refunds', [RequestedServiceRefundController::class, 'index']);
+    Route::post('/requested-service-refunds/{refund}/apply', [RequestedServiceRefundController::class, 'apply']);
     Route::post('/labrequests/{labrequest}/authorize', [LabRequestController::class, 'authorizeResults']);
     Route::post('/labrequests/{labRequest}/upload-image', [LabRequestController::class, 'uploadImage']);
     Route::delete('/labrequests/{labRequest}/remove-image', [LabRequestController::class, 'removeImage']);

@@ -37,6 +37,10 @@ class RequestedServiceResource extends JsonResource
             'done_by_user' => new UserStrippedResource($this->whenLoaded('doneByUser')),
             'done_at' => $this->done_at?->toIso8601String(),
             'approval' => (bool) $this->approval,
+            'refunded_at' => $this->refunded_at?->toIso8601String(),
+            'pending_refund_request' => $this->relationLoaded('pendingRefundRequest') && $this->pendingRefundRequest
+                ? new RequestedServiceRefundResource($this->pendingRefundRequest)
+                : null,
             'created_at' => $this->created_at?->toIso8601String(),
             // Calculated fields for convenience (can also be done on frontend)
             'sub_total' => $this->total_price, // From accessor: price * count

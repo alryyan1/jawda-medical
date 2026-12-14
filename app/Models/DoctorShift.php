@@ -262,6 +262,25 @@ class DoctorShift extends Model
         return $total_cash;
     }
 
+    /**
+     * Total refunded amount for cash (non-insurance) patients' services during
+     * this shift — insurance patients are never refunded, so this covers the
+     * whole refunded total relevant to the shift's cash figures. See
+     * DoctorVisit::totalRefundedServices().
+     */
+    public function total_refunded_cash(): float
+    {
+        $total = 0;
+        /** @var Doctorvisit $doctorvisit */
+        foreach ($this->visits as $doctorvisit) {
+            if ($doctorvisit->patient->company_id == null) {
+                $total += $doctorvisit->totalRefundedServices();
+            }
+        }
+
+        return $total;
+    }
+
     public function clinic_enurance()
     {
         $total_insurance = 0;

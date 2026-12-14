@@ -303,7 +303,7 @@ class DoctorVisitController extends Controller
     public function show(DoctorVisit $doctorVisit) // Route model binding
     {
         // Load all relevant data for displaying a single visit's details
-        $doctorVisit->load(['patient.subcompany', 'patient.doctor', 'patientLabRequests', 'doctor', 'patientLabRequests.mainTest', 'patientLabRequests.depositUser:id,name', 'patientLabRequests.paymentMethod', 'patientLabRequests.requestingUser:id,name', 'patientLabRequests.pendingRefundRequest.requestedByUser:id,name', 'createdByUser', 'requestedServices.service.serviceGroup', 'generalShift'])
+        $doctorVisit->load(['patient.subcompany', 'patient.doctor', 'patientLabRequests', 'doctor', 'patientLabRequests.mainTest', 'patientLabRequests.depositUser:id,name', 'patientLabRequests.paymentMethod', 'patientLabRequests.requestingUser:id,name', 'patientLabRequests.pendingRefundRequest.requestedByUser:id,name', 'createdByUser', 'requestedServices.service.serviceGroup', 'requestedServices.pendingRefundRequest.requestedByUser:id,name', 'generalShift'])
             ->loadCount('requestedServices');
 
         return new DoctorVisitResource($doctorVisit);
