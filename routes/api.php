@@ -249,6 +249,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/visits/{visit}/request-services', [VisitServiceController::class, 'addRequestedServices']);
     Route::put('/requested-services/{requestedService}', [VisitServiceController::class, 'updateRequestedService']);
     Route::delete('/visits/{visit}/requested-services/{requestedService}', [VisitServiceController::class, 'removeRequestedService']);
+    Route::post('/visits/{visit}/requested-services/{requestedService}/unpay', [VisitServiceController::class, 'unpayRequestedService']);
 
     // Diagnosis routes
     Route::get('/requested-services/{requestedService}/diagnosis', [RequestedServiceDiagnosisController::class, 'show']);

@@ -33,7 +33,7 @@ class LabRequestRefundController extends Controller
             ->with([
                 'labRequest.mainTest:id,main_test_name',
                 'labRequest.doctorVisit:id,patient_id,shift_id',
-                'labRequest.doctorVisit.patient:id,name',
+                'labRequest.doctorVisit.patient:id,name,visit_number',
                 'requestedByUser:id,name',
                 'appliedByUser:id,name',
                 'paymentMethod',

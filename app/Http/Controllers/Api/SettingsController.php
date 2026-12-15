@@ -131,6 +131,7 @@ class SettingsController extends Controller
             'enforce_shift_hours' => 'sometimes|boolean',
             'enforce_unpaid_services_guard' => 'sometimes|boolean',
             'enable_doctor_visit_delete' => 'sometimes|boolean',
+            'enable_refund_feature' => 'sometimes|boolean',
             'require_patient_phone' => 'sometimes|boolean',
             'show_patient_address_field' => 'sometimes|boolean',
             'whatsapp_number' => 'nullable|string|max:20',

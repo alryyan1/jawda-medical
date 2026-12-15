@@ -23,6 +23,7 @@ class LabRequestRefundResource extends JsonResource
             'doctor_visit_id' => $visit?->id,
             'visit_shift_id' => $visit?->shift_id,
             'patient_name' => $patient?->name,
+            'visit_number' => $patient?->visit_number,
             'amount' => (float) $this->amount,
             'reason' => $this->reason,
             'requested_by' => $this->requested_by,

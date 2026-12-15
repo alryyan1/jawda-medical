@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\HormoneResult;
+use App\Models\LabRequestRefund;
 use App\Models\Mindray;
 use App\Models\SysmexResult;
 use App\Services\WhatsAppCloudApiService;
@@ -25,6 +26,13 @@ class PatientLabQueueItemResource extends JsonResource
     protected static array $hormoneVisitIds = [];
 
     /**
+     * Visit ids that have at least one lab-request refund, pending or
+     * applied, keyed by visit id. Populated once per collection() call
+     * alongside the other diagnostic flags (see preloadDiagnosticFlags()).
+     */
+    protected static array $refundedVisitIds = [];
+
+    /**
      * @param  \Illuminate\Support\Collection|array<int, mixed>|\Illuminate\Database\Eloquent\Collection  $resource
      */
     public static function collection($resource): \Illuminate\Http\Resources\Json\AnonymousResourceCollection
@@ -44,6 +52,7 @@ class PatientLabQueueItemResource extends JsonResource
             static::$cbcVisitIds = [];
             static::$chemistryVisitIds = [];
             static::$hormoneVisitIds = [];
+            static::$refundedVisitIds = [];
 
             return;
         }
@@ -66,6 +75,14 @@ class PatientLabQueueItemResource extends JsonResource
             ->whereIn('doctorvisit_id', $visitIds)
             ->distinct()
             ->pluck('doctorvisit_id')
+            ->flip()
+            ->all();
+
+        static::$refundedVisitIds = LabRequestRefund::query()
+            ->join('labrequests', 'labrequests.id', '=', 'lab_request_refunds.lab_request_id')
+            ->whereIn('labrequests.doctor_visit_id', $visitIds)
+            ->distinct()
+            ->pluck('labrequests.doctor_visit_id')
             ->flip()
             ->all();
     }
@@ -114,6 +131,11 @@ class PatientLabQueueItemResource extends JsonResource
         $hasHormone = array_key_exists($this->id, static::$hormoneVisitIds)
             ? true
             : HormoneResult::where('doctorvisit_id', '=', $this->id)->exists();
+        $hasLabRefund = array_key_exists($this->id, static::$refundedVisitIds)
+            ? true
+            : LabRequestRefund::query()
+                ->whereHas('labRequest', fn ($q) => $q->where('doctor_visit_id', $this->id))
+                ->exists();
 
         return [
             'total_result_count' => $totalResultsCount,
@@ -128,6 +150,7 @@ class PatientLabQueueItemResource extends JsonResource
             'has_cbc' => $hasCbc,
             'has_chemistry' => $hasChemistry,
             'has_hormone' => $hasHormone,
+            'has_lab_refund' => $hasLabRefund,
             'patient_phone_for_whatsapp' => $patient ? WhatsAppCloudApiService::formatPhoneNumber($patient->phone) : null,
             'is_result_locked' => (bool) ($patient->result_is_locked ?? false),
             'is_printed' => $isPrinted,

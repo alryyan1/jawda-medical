@@ -273,6 +273,30 @@ class VisitServiceController extends Controller
         return response()->json(null, 204);
     }
 
+    /**
+     * Clear all deposits for a requested service, reverting it to unpaid.
+     * This is the direct "cancel payment" fallback used when the
+     * refund-request workflow is disabled (see Setting::enable_refund_feature).
+     */
+    public function unpayRequestedService(DoctorVisit $visit, RequestedService $requestedService)
+    {
+        if (! Auth::user()->can('الغاء سداد خدمه')) {
+            return response()->json(['message' => 'غير مصرح لك بإلغاء سداد الخدمة.'], 403);
+        }
+
+        if ($resp = $this->guardRequestedServiceMutation($visit, $requestedService)) {
+            return $resp;
+        }
+
+        if ($requestedService->refundRequests()->pending()->exists()) {
+            return response()->json(['message' => 'يوجد طلب استرجاع معلق لهذه الخدمة.'], 422);
+        }
+
+        $requestedService->deposits()->delete();
+
+        return new RequestedServiceResource($requestedService->fresh()->load(['service.serviceGroup', 'requestingUser:id,name', 'performingDoctor:id,name']));
+    }
+
     public function updateRequestedService(Request $request, RequestedService $requestedService) // Changed $visit to $requestedService directly
     {
         // Find the visit this requested service belongs to for authorization or context if needed
