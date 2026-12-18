@@ -140,8 +140,7 @@ class LabRequestRefundController extends Controller
             ]);
 
             $labrequest->update([
-                'amount_paid' => 0,
-                'is_paid' => false,
+            
                 'refunded_at' => now(),
             ]);
 
