@@ -90,6 +90,7 @@ class LabRequest extends Model
         'payment_shift_id',      // NEW
         'sample_collected_at', // NEW
         'sample_collected_by_user_id', // NEW
+        'refunded_at',
     ];
 
     protected $casts = [
